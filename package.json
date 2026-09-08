@@ -1,0 +1,15 @@
+{
+  "name": "creative-studio",
+  "version": "0.1.0",
+  "description": "Creative Studio - a professional browser-based creative editing application (video, photo, audio, timeline, titles).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "dev": "node scripts/serve.mjs",
+    "check": "node scripts/validate.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

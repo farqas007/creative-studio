@@ -9,6 +9,7 @@ export class MediaSync {
   constructor({ media = null, onReady = null } = {}) {
     this._media = media;
     this._onReady = onReady;
+    this._onFrame = null;
     this._elements = new Map();
     this._ready = new Map();
     this._playing = false;
@@ -23,9 +24,19 @@ export class MediaSync {
     return this;
   }
 
+  setFrameHandler(fn) {
+    this._onFrame = fn;
+    return this;
+  }
+
+  _notifyFrame(mediaId) {
+    if (this._onFrame) this._onFrame(mediaId);
+  }
+
   _handleReady(mediaId, element) {
     this._ready.set(mediaId, true);
     if (this._onReady) this._onReady({ mediaId, element });
+    this._notifyFrame(mediaId);
   }
 
   getElement(media) {
@@ -46,6 +57,7 @@ export class MediaSync {
       el = document.createElement(media.kind);
       el.preload = 'auto';
       el.addEventListener('loadeddata', () => this._handleReady(media.id, el));
+      el.addEventListener('seeked', () => this._notifyFrame(media.id));
       el.addEventListener('error', () => log.warn(`${media.kind} failed to load`, media.name));
       el.src = url;
     } else {

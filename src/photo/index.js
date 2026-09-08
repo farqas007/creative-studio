@@ -40,7 +40,6 @@ export function previewThumbnail(item, maxSize = 120) {
       canvas.width = Math.round(width);
       canvas.height = Math.round(height);
       canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(img.src);
       resolve(canvas.toDataURL());
     };
     img.onerror = () => resolve(null);

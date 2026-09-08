@@ -42,7 +42,6 @@ function readMetadata(item, url) {
       video.onloadedmetadata = () => {
         item.duration = video.duration;
         item.dimensions = { width: video.videoWidth, height: video.videoHeight };
-        URL.revokeObjectURL(video.src);
         done();
       };
       video.onerror = done;
@@ -60,7 +59,6 @@ function readMetadata(item, url) {
       audio.preload = 'metadata';
       audio.onloadedmetadata = () => {
         item.duration = audio.duration;
-        URL.revokeObjectURL(audio.src);
         done();
       };
       audio.onerror = done;

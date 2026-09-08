@@ -158,6 +158,12 @@ export function bootstrap() {
   events.on(EVT.TIMELINE_PLAY, () => app.mediaSync.play());
   events.on(EVT.TIMELINE_PAUSE, () => app.mediaSync.pause());
 
+  app.mediaSync.setFrameHandler(() => {
+    if (app.timeline && !app.timeline.playing && app.renderer) {
+      app.renderer.drawFrame({ time: app.timeline.currentTime, playing: false });
+    }
+  });
+
   app.renderer.setState({
     timeline: app.timeline,
     media: app.media.items(),

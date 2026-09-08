@@ -4,6 +4,10 @@ import { EVT } from '../../core/eventTypes.js';
 import { formatTimecode } from '../../utils/format.js';
 
 const LABEL_W = 120;
+const SCRUB_EPSILON = 1e-6;
+const DRAG_THRESHOLD_PX = 4;
+
+const SNAP_THRESHOLD_SEC = TIMELINE.snapThresholdSec;
 
 function shortName(name, max = 18) {
   return name.length > max ? `${name.slice(0, max - 1)}…` : name;
@@ -11,6 +15,123 @@ function shortName(name, max = 18) {
 
 export function initTimelinePanel(app) {
   const bar = el('div', { class: 'cs-timeline' });
+  let scrub = null;
+  let drag = null;
+
+  function clampSeekTime(time) {
+    const max = Math.max(0, app.timeline.duration() || 0);
+    return Math.min(Math.max(0, Number(time) || 0), max);
+  }
+
+  function timeFromPointer(rulerEl, clientX) {
+    const rect = rulerEl.getBoundingClientRect();
+    const x = clientX - rect.left;
+    return clampSeekTime((x - LABEL_W) / TIMELINE.pixelsPerSecond);
+  }
+
+  function snapStart(proposed, excludeClipId) {
+    const s = Math.max(0, proposed);
+    const candidates = [];
+    for (const track of app.timeline.tracks) {
+      for (const clip of track.clips) {
+        if (clip.id === excludeClipId) continue;
+        candidates.push(clip.start);
+        candidates.push(clip.start + clip.duration);
+      }
+    }
+    candidates.push(0);
+    candidates.push(app.timeline.currentTime);
+
+    let best = null;
+    let bestDist = SNAP_THRESHOLD_SEC;
+    for (const c of candidates) {
+      const dist = Math.abs(s - c);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = c;
+      }
+    }
+    return best != null ? best : s;
+  }
+
+  function buildDragHandlers(clipNode, clip, track) {
+    let dragCaptureHandler = null;
+    let suppressClick = false;
+
+    const finishDrag = (e, commit) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (dragCaptureHandler) {
+        clipNode.removeEventListener('pointermove', dragCaptureHandler);
+        dragCaptureHandler = null;
+      }
+      if (typeof clipNode.releasePointerCapture === 'function') {
+        try {
+          clipNode.releasePointerCapture(drag.pointerId);
+        } catch { /* noop */ }
+      }
+      const { originStart, beforeSnapshot, sawMove, lastStart } = drag;
+      drag = null;
+      const moved = sawMove && Math.abs(lastStart - originStart) > SCRUB_EPSILON;
+      if (commit && moved) {
+        app.history.push('Move clip', beforeSnapshot);
+      }
+      suppressClick = moved;
+      clipNode.classList.remove('is-dragging');
+      if (moved) renderBody();
+    };
+
+    const onMove = (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (!drag.sawMove && Math.abs(e.clientX - drag.startX) < DRAG_THRESHOLD_PX) return;
+      if (!drag.sawMove) {
+        drag.sawMove = true;
+      }
+      const proposed = drag.originStart + (e.clientX - drag.startX) / TIMELINE.pixelsPerSecond;
+      const newStart = snapStart(proposed, clip.id);
+      drag.lastStart = newStart;
+      app.timeline.moveClip(clip.id, newStart);
+      clipNode.style.left = `${LABEL_W + newStart * TIMELINE.pixelsPerSecond}px`;
+    };
+
+    clipNode.addEventListener('pointerdown', (e) => {
+      if (drag || scrub) return;
+      e.preventDefault();
+      drag = {
+        pointerId: e.pointerId,
+        clipId: clip.id,
+        originStart: clip.start,
+        originTrackId: track.id,
+        startX: e.clientX,
+        sawMove: false,
+        beforeSnapshot: app.history.getState(),
+        lastStart: clip.start,
+      };
+      clipNode.classList.add('is-dragging');
+      dragCaptureHandler = onMove;
+      clipNode.addEventListener('pointermove', onMove);
+      if (typeof clipNode.setPointerCapture === 'function') {
+        try { clipNode.setPointerCapture(e.pointerId); } catch { /* noop */ }
+      }
+    });
+
+    clipNode.addEventListener('pointerup', (e) => finishDrag(e, true));
+    clipNode.addEventListener('pointercancel', (e) => finishDrag(e, false));
+
+    clipNode.addEventListener('click', (e) => {
+      if (drag || suppressClick) {
+        suppressClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      e.stopPropagation();
+      onSelectClip(clip, track);
+    });
+
+    clipNode.addEventListener('dblclick', () => {
+      app.timeline.setCurrentTime(clip.start);
+    });
+  }
 
   const undoBtn = el('button', { text: '↩ Undo', title: 'Undo (Ctrl+Z)' });
   const redoBtn = el('button', { text: '↪ Redo', title: 'Redo (Ctrl+Shift+Z)' });
@@ -79,12 +200,56 @@ export function initTimelinePanel(app) {
       }
     }
 
-    ruler.addEventListener('click', (e) => {
-      const rect = ruler.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const time = Math.max(0, (x - LABEL_W) / TIMELINE.pixelsPerSecond);
+    const finishScrub = (e, commit) => {
+      if (!scrub || e.pointerId !== scrub.pointerId) return;
+      if (typeof ruler.releasePointerCapture === 'function') {
+        try {
+          ruler.releasePointerCapture(scrub.pointerId);
+        } catch { /* noop */ }
+      }
+      const { wasPlaying, beforeTime, beforeSnapshot, lastTime } = scrub;
+      scrub = null;
+      if (commit && Math.abs(lastTime - beforeTime) > SCRUB_EPSILON) {
+        app.history.push('Scrub playhead', beforeSnapshot);
+      }
+      if (wasPlaying) {
+        app.timeline.play();
+        app.renderer.play();
+      }
+    };
+
+    ruler.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      scrub = {
+        pointerId: e.pointerId,
+        wasPlaying: app.timeline.playing,
+        beforeTime: app.timeline.currentTime,
+        beforeSnapshot: app.history.getState(),
+        lastTime: app.timeline.currentTime,
+      };
+      if (scrub.wasPlaying) {
+        app.timeline.pause();
+        app.renderer.stop();
+      }
+      if (typeof ruler.setPointerCapture === 'function') {
+        try {
+          ruler.setPointerCapture(e.pointerId);
+        } catch { /* noop */ }
+      }
+      const time = timeFromPointer(ruler, e.clientX);
+      scrub.lastTime = time;
       app.timeline.setCurrentTime(time);
     });
+
+    ruler.addEventListener('pointermove', (e) => {
+      if (!scrub || e.pointerId !== scrub.pointerId) return;
+      const time = timeFromPointer(ruler, e.clientX);
+      scrub.lastTime = time;
+      app.timeline.setCurrentTime(time);
+    });
+
+    ruler.addEventListener('pointerup', (e) => finishScrub(e, true));
+    ruler.addEventListener('pointercancel', (e) => finishScrub(e, false));
     return ruler;
   }
 
@@ -122,13 +287,7 @@ export function initTimelinePanel(app) {
       });
       clipNode.appendChild(el('span', { class: 'cs-clip__name', text: shortName(clip.name) }));
       clipNode.appendChild(el('span', { class: 'cs-clip__sub', text: sub }));
-      clipNode.addEventListener('click', (e) => {
-        e.stopPropagation();
-        onSelectClip(clip, track);
-      });
-      clipNode.addEventListener('dblclick', () => {
-        app.timeline.setCurrentTime(clip.start);
-      });
+      buildDragHandlers(clipNode, clip, track);
       row.appendChild(clipNode);
     }
     return row;
@@ -163,7 +322,10 @@ export function initTimelinePanel(app) {
     renderBody();
   }
 
-  app.events.on(EVT.TIMELINE_CHANGED, render);
+  app.events.on(EVT.TIMELINE_CHANGED, () => {
+    renderHead();
+    if (!scrub && !drag) renderBody();
+  });
   app.events.on(EVT.TIMELINE_TIME, (t) => {
     const ph = body.querySelector('.cs-playhead');
     if (ph) ph.style.left = `${LABEL_W + (t?.time ?? app.timeline.currentTime) * TIMELINE.pixelsPerSecond}px`;

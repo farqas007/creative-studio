@@ -63,6 +63,26 @@ export class Renderer {
     return { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
   }
 
+  _drawClipFrame(ctx, clipAt, w, h) {
+    if (!clipAt || !clipAt.sourceId) return false;
+    const mediaSync = this._state.mediaSync;
+    if (!mediaSync) return false;
+    const media = (this._state.media || []).find?.((m) => m.id === clipAt.sourceId);
+    if (!media) return false;
+    const el = mediaSync.getElement(media);
+    if (!el || !mediaSync.isReady(media.id)) return false;
+    const srcW = media.kind === 'image' ? el.naturalWidth || el.width : el.videoWidth || 0;
+    const srcH = media.kind === 'image' ? el.naturalHeight || el.height : el.videoHeight || 0;
+    if (!srcW || !srcH) return false;
+    const scale = Math.min(w / srcW, h / srcH);
+    const dw = srcW * scale;
+    const dh = srcH * scale;
+    ctx.save();
+    ctx.drawImage(el, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    ctx.restore();
+    return true;
+  }
+
   drawFrame({ time = 0, clip = null, playing = false, fps = 30 } = {}) {
     if (!this.ctx) return;
     const { w, h } = this._dims();
@@ -78,43 +98,56 @@ export class Renderer {
     const cx = w / 2;
     const cy = h / 2;
 
-    ctx.save();
-    ctx.globalAlpha = 0.12 + (playing ? 0.08 : 0);
-    ctx.beginPath();
-    for (let i = 0; i < 3; i++) {
-      ctx.arc(cx, cy, 60 + i * 34 + Math.sin(time / 4 + i) * 8, 0, Math.PI * 2);
-    }
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = ACENT;
-    ctx.stroke();
-    ctx.restore();
+    const timeline = this._state.timeline || null;
+    const clipAt = clip || timeline?.getClipAt?.(time) || null;
 
-    const clipAt = clip || this._state.timeline?.getClipAt?.(time) || null;
+    const mediaSync = this._state.mediaSync || null;
+    if (timeline && mediaSync) mediaSync.syncActive(timeline, time);
+
+    let frameDrawn = false;
+    if (clipAt) frameDrawn = this._drawClipFrame(ctx, clipAt, w, h);
+
+    if (!frameDrawn) {
+      ctx.save();
+      ctx.globalAlpha = 0.12 + (playing ? 0.08 : 0);
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        ctx.arc(cx, cy, 60 + i * 34 + Math.sin(time / 4 + i) * 8, 0, Math.PI * 2);
+      }
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = ACENT;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.fillStyle = 'rgba(242,241,250,0.12)';
     ctx.font = '500 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    if (clipAt) {
+    if (clipAt && !frameDrawn) {
       ctx.fillStyle = hexToRgba('#f2f1fa', 0.92);
       ctx.font = 'bold 22px system-ui, sans-serif';
       ctx.fillText(clipAt.name || 'Clip', cx, cy - 16);
 
       ctx.font = '500 11px system-ui, sans-serif';
-      const media = this._state.media?.find?.((m) => m.id === clipAt.sourceId);
+      const media = (this._state.media || []).find?.((m) => m.id === clipAt.sourceId);
       const detail = media
         ? `${media.kind} · ${clipAt.type}`
         : `${clipAt.type} clip`;
       ctx.fillStyle = 'rgba(242,241,250,0.55)';
       ctx.fillText(detail, cx, cy + 10);
-    } else {
+    } else if (!clipAt) {
       ctx.fillStyle = 'rgba(242,241,250,0.25)';
       ctx.font = '500 13px system-ui, sans-serif';
       ctx.fillText('No clip at playhead', cx, cy - 8);
       ctx.fillStyle = 'rgba(242,241,250,0.4)';
       ctx.font = '600 28px system-ui, sans-serif';
       ctx.fillText(APP.shortName, cx, cy + 28);
+    } else if (frameDrawn) {
+      ctx.fillStyle = 'rgba(242,241,250,0.18)';
+      ctx.font = '500 11px system-ui, sans-serif';
+      ctx.fillText(clipAt.name || 'Clip', cx, cy - (h / 2) + 14);
     }
 
     ctx.textAlign = 'right';

@@ -676,11 +676,23 @@ textarea:focus {
   cursor: pointer;
   user-select: none;
   border: 1px solid transparent;
+  touch-action: none;
+}
+
+.cs-clip:hover {
+  cursor: grab;
 }
 
 .cs-clip.is-selected {
   border-color: var(--cs-accent);
   box-shadow: 0 0 0 1px var(--cs-accent);
+}
+
+.cs-clip.is-dragging {
+  z-index: 5;
+  border-color: var(--cs-accent);
+  box-shadow: 0 0 0 2px var(--cs-accent), 0 10px 24px rgba(0, 0, 0, 0.5);
+  cursor: grabbing;
 }
 
 .cs-clip--video {

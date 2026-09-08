@@ -2,13 +2,22 @@ import { events } from '../core/events.js';
 import { EVT } from '../core/eventTypes.js';
 import { TIMELINE } from '../core/config.js';
 import { uid } from '../utils/id.js';
-import { createVideoClip } from '../video/index.js';
+import { createVideoClip, VIDEO_TRACK_TYPES } from '../video/index.js';
 import { createImageClip } from '../photo/index.js';
 import { createAudioClip } from '../audio/index.js';
 import { createTextClip } from '../text/index.js';
 import { logger } from '../utils/logger.js';
 
 const log = logger('timeline');
+
+export const MIN_CLIP_DURATION = 0.05;
+const SPLIT_EPSILON = 1e-6;
+
+function canHoldClipType(trackType, clipType) {
+  if (trackType === 'video') return VIDEO_TRACK_TYPES.includes(clipType);
+  if (trackType === 'audio') return clipType === 'audio';
+  return false;
+}
 
 function trackName(tracks, type) {
   const n = tracks.filter((t) => t.type === type).length + 1;
@@ -142,6 +151,118 @@ export class Timeline {
     return track.clips.some(
       (c) => c.id !== clip.id && c.start < clip.start + clip.duration && c.start + c.duration > clip.start
     );
+  }
+
+  _removeClipFromTrack(track, clipId) {
+    const index = track.clips.findIndex((c) => c.id === clipId);
+    if (index !== -1) track.clips.splice(index, 1);
+  }
+
+  _pushClipOrdered(track, clip) {
+    const index = track.clips.findIndex((c) => c.start > clip.start);
+    if (index === -1) track.clips.push(clip);
+    else track.clips.splice(index, 0, clip);
+    return clip;
+  }
+
+  moveClip(clipId, newStart, { trackId } = {}) {
+    const found = this.findClip(clipId);
+    if (!found) return null;
+    const { track, clip } = found;
+    const start = Math.max(0, Number(newStart) || 0);
+
+    let targetTrack = track;
+    if (trackId && trackId !== track.id) {
+      const candidate = this.getTrack(trackId);
+      if (!candidate || !canHoldClipType(candidate.type, clip.type)) return null;
+      targetTrack = candidate;
+    }
+
+    clip.start = start;
+    if (targetTrack !== track) {
+      this._removeClipFromTrack(track, clipId);
+      this._pushClipOrdered(targetTrack, clip);
+    }
+
+    this._changed({ type: 'clip:move', clipId, trackId: targetTrack.id });
+    return clip;
+  }
+
+  trimClipLeft(clipId, delta) {
+    const found = this.findClip(clipId);
+    if (!found) return null;
+    const { clip } = found;
+    const d = Number(delta);
+    if (!Number.isFinite(d) || !Number.isFinite(clip.duration)) return null;
+
+    const sourceOut = Number.isFinite(clip.out) ? clip.out : clip.in + clip.duration;
+    const minIn = Number.isFinite(clip.in) ? clip.in : 0;
+    const minDelta = Math.max(-clip.start, -minIn);
+    const maxDelta = Math.min(
+      clip.duration - MIN_CLIP_DURATION,
+      sourceOut - minIn - MIN_CLIP_DURATION
+    );
+    if (minDelta > maxDelta) return null;
+    const capped = Math.max(minDelta, Math.min(maxDelta, d));
+
+    clip.start += capped;
+    clip.in += capped;
+    clip.duration -= capped;
+    this._changed({ type: 'clip:trim', clipId, side: 'left', delta: capped });
+    return clip;
+  }
+
+  trimClipRight(clipId, delta) {
+    const found = this.findClip(clipId);
+    if (!found) return null;
+    const { clip } = found;
+    const d = Number(delta);
+    if (!Number.isFinite(d) || !Number.isFinite(clip.duration)) return null;
+
+    const sourceIn = Number.isFinite(clip.in) ? clip.in : 0;
+    const sourceDuration = Number.isFinite(clip.out) ? clip.out - sourceIn : clip.duration;
+    const maxDuration = Math.max(MIN_CLIP_DURATION, sourceDuration);
+    const newDuration = Math.min(maxDuration, Math.max(MIN_CLIP_DURATION, clip.duration + d));
+    const capped = newDuration - clip.duration;
+
+    clip.duration = newDuration;
+    clip.out = sourceIn + newDuration;
+    this._changed({ type: 'clip:trim', clipId, side: 'right', delta: capped });
+    return clip;
+  }
+
+  splitClipAt(clipId, time) {
+    const found = this.findClip(clipId);
+    if (!found) return null;
+    const { track, clip } = found;
+    const t = Number(time);
+    if (!Number.isFinite(t)) return null;
+    if (!Number.isFinite(clip.start) || !Number.isFinite(clip.duration)) return null;
+
+    const leftDuration = t - clip.start;
+    const rightDuration = clip.start + clip.duration - t;
+    if (leftDuration <= SPLIT_EPSILON || rightDuration <= SPLIT_EPSILON) return null;
+    if (leftDuration < MIN_CLIP_DURATION || rightDuration < MIN_CLIP_DURATION) return null;
+
+    const sourceIn = Number.isFinite(clip.in) ? clip.in : 0;
+    const sourceOut = Number.isFinite(clip.out) ? clip.out : sourceIn + clip.duration;
+    const splitSource = sourceIn + leftDuration;
+
+    const left = { ...clip };
+    left.duration = leftDuration;
+    left.out = splitSource;
+
+    const right = { ...clip };
+    right.id = uid('clip');
+    right.start = t;
+    right.duration = rightDuration;
+    right.in = splitSource;
+    right.out = sourceOut;
+
+    const index = track.clips.indexOf(clip);
+    track.clips.splice(index, 1, left, right);
+    this._changed({ type: 'clip:split', clipId, leftClipId: left.id, rightClipId: right.id });
+    return { left, right };
   }
 
   removeClip(clipId) {

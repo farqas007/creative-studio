@@ -49,6 +49,7 @@ function wireMenus(app, root) {
         app.project.newProject();
         app.project.attachTimeline(app.timeline);
         app.media.clear();
+        app.mediaSync?.disposeAll();
         app.history.clear();
         app.store.set('selection', null);
         app.store.set('mediaCount', 0);
@@ -69,6 +70,7 @@ function wireMenus(app, root) {
           app.timeline.setCurrentTime(saved.timeline.currentTime || 0);
           app.media.clear();
           app.media.restoreFromSerialized(saved.media || []);
+          app.mediaSync?.disposeAll();
           app.history.clear();
           app.store.set('selection', null);
           app.store.set('mediaCount', app.media.items().length);

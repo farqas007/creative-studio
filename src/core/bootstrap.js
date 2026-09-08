@@ -8,6 +8,7 @@ import { createProject, Project } from '../project/index.js';
 import { createTimeline } from '../timeline/index.js';
 import { createHistory } from '../history/index.js';
 import { createRenderer } from '../renderer/index.js';
+import { createMediaSync } from '../renderer/mediaSync.js';
 import { exportProjectJSON, EXPORT_FORMATS } from '../export/index.js';
 import { createUI } from '../ui/index.js';
 import { logger } from '../utils/logger.js';
@@ -26,6 +27,7 @@ export function createApp() {
   const project = createProject();
   const timeline = createTimeline();
   const renderer = createRenderer();
+  const mediaSync = createMediaSync({ media });
 
   project.newProject();
   timeline.setupDefaults();
@@ -48,6 +50,7 @@ export function createApp() {
     timeline,
     history,
     renderer,
+    mediaSync,
     store,
     events,
     export: {
@@ -151,9 +154,14 @@ export function bootstrap() {
     if (app.timeline.playing) app.timeline.tick(dt);
   });
 
+  events.on(EVT.MEDIA_REMOVED, ({ item }) => app.mediaSync.dispose(item.id));
+  events.on(EVT.TIMELINE_PLAY, () => app.mediaSync.play());
+  events.on(EVT.TIMELINE_PAUSE, () => app.mediaSync.pause());
+
   app.renderer.setState({
     timeline: app.timeline,
     media: app.media.items(),
+    mediaSync: app.mediaSync,
     fps: app.project.settings.frameRate,
   });
 

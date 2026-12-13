@@ -114,11 +114,19 @@ export function initMonitorPanel(app) {
   app.renderer.attach(canvas);
 
   if (typeof ResizeObserver !== 'undefined') {
+    // Observe the canvas itself: it is created (and attached) before the panel
+    // exists in the DOM, so the initial renderer.resize() bails on a 0 rect.
+    // A ResizeObserver notification means the canvas's layout size changed, so
+    // always re-sync the backing resolution and repaint. renderer.resize() is
+    // idempotent (it only rewrites canvas.width/height when they differ). The
+    // canvas backing also cannot feed back into layout: min-width:0/min-height:0
+    // and the grid tracks use minmax(0, 1fr) (see main.css), so the observe ->
+    // resize -> layout-change loop is structurally impossible.
     const ro = new ResizeObserver(() => {
       app.renderer.resize();
       app.renderer.drawFrame({ time: app.timeline.currentTime, playing: false });
     });
-    ro.observe(frame);
+    ro.observe(canvas);
   }
 
   app.renderer.drawFrame({ time: app.timeline.currentTime, playing: false });

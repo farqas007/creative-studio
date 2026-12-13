@@ -1,0 +1,19 @@
+# Creative Studio — Cloudflare Workers Static Assets configuration
+# Public URL: https://<name>.<account-subdomain>.workers.dev/
+#
+# This is an ASSETS-ONLY deployment (no Worker script). The application is a
+# pure client-side set of ES modules served as static files, so no Worker
+# backend logic is required.
+#
+# The deployable assets are built into ./dist by `npm run build` (see
+# scripts/build.mjs), which copies index.html, styles/ and src/ into a clean
+# directory. Dev-only files (scripts/, package.json, .git/, .assetsignore,
+# wrangler.toml) are therefore never included in the public deployment.
+
+name = "creative-studio"
+compatibility_date = "2025-01-01"
+
+# Serve the static build directory.
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"

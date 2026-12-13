@@ -62,23 +62,32 @@ function wireMenus(app, root) {
           app.setStatus('No saved project found');
           break;
         }
-        try {
-          app.timeline.pause();
-          app.timeline.tracks = [];
-          app.project.deserialize(saved);
-          app.timeline.load(saved.timeline);
-          app.timeline.setCurrentTime(saved.timeline.currentTime || 0);
-          app.media.clear();
-          app.media.restoreFromSerialized(saved.media || []);
-          app.mediaSync?.disposeAll();
-          app.history.clear();
-          app.store.set('selection', null);
-          app.store.set('mediaCount', app.media.items().length);
-          app.setStatus(`Restored project "${app.project.name}"`);
-        } catch (err) {
-          log.error('load failed', err);
-          app.setStatus('Could not restore project');
-        }
+        (async () => {
+          try {
+            app.timeline.pause();
+            app.timeline.tracks = [];
+            app.project.deserialize(saved);
+            app.timeline.load(saved.timeline);
+            app.timeline.setCurrentTime(saved.timeline.currentTime || 0);
+            app.media.clear();
+            app.mediaSync?.disposeAll();
+            app.store.set('mediaCount', 0);
+            app.store.set('selection', null);
+            app.history.clear();
+            app.setStatus(`Restoring project "${app.project.name}"…`);
+            await app.media.restoreFromSerialized(saved.media || []);
+            app.store.set('mediaCount', app.media.items().length);
+            const offline = app.media.items().filter((m) => !m.url);
+            if (offline.length) {
+              app.setStatus(`Restored "${app.project.name}" — ${offline.length} media file(s) offline (re-import to restore)`, 5000);
+            } else {
+              app.setStatus(`Restored project "${app.project.name}"`);
+            }
+          } catch (err) {
+            log.error('load failed', err);
+            app.setStatus('Could not restore project');
+          }
+        })();
         break;
       }
       case 'toggle-timeline': {

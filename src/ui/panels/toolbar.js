@@ -1,4 +1,4 @@
-import { el, clear } from '../../utils/dom.js';
+import { el } from '../../utils/dom.js';
 import { EVT } from '../../core/eventTypes.js';
 
 export const TOOLS = [

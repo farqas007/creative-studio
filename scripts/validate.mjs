@@ -8,10 +8,12 @@ const require = createRequire(import.meta.url);
 
 let failures = 0;
 
+const EXCLUDED_DIRS = new Set(['node_modules', 'dist', 'build', '.git']);
+
 function* walk(dir) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
-    if (entry.startsWith('.') || entry === 'node_modules') continue;
+    if (entry.startsWith('.') || EXCLUDED_DIRS.has(entry)) continue;
     if (statSync(full).isDirectory()) {
       yield* walk(full);
     } else {
@@ -21,7 +23,7 @@ function* walk(dir) {
 }
 
 const jsFiles = [...walk(ROOT)].filter(
-  (f) => ['.js', '.mjs', '.cjs'].includes(extname(f)) && !f.includes('node_modules')
+  (f) => ['.js', '.mjs', '.cjs'].includes(extname(f))
 );
 
 console.log(`Validating ${jsFiles.length} JavaScript modules under ${ROOT}\n`);

@@ -101,7 +101,10 @@ textarea:focus {
 .cs-root {
   display: grid;
   grid-template-rows: var(--cs-menubar-h) var(--cs-toolbar-h) 1fr var(--cs-status-h);
-  grid-template-columns: 1fr;
+  /* minmax(0, 1fr) keeps the single column from growing to the widest item's
+     min-content (e.g. the timeline's wide scrollable content). Without it the
+     whole app, including the Program Monitor, expands past the viewport. */
+  grid-template-columns: minmax(0, 1fr);
   height: 100vh;
   width: 100vw;
   overflow: hidden;
@@ -212,13 +215,16 @@ textarea:focus {
 
 .cs-workspace {
   display: grid;
-  grid-template-columns: 280px 1fr 300px;
+  /* minmax(0, 1fr) on the center column prevents the monitor panel from
+     growing to its content's min-content (the canvas's intrinsic backing
+     width or the timeline width bleeding into the shared root track). */
+  grid-template-columns: 280px minmax(0, 1fr) 300px;
   min-height: 0;
   overflow: hidden;
 }
 
 .cs-workspace.is-narrow {
-  grid-template-columns: 220px 1fr 240px;
+  grid-template-columns: 220px minmax(0, 1fr) 240px;
 }
 
 /* Panels shared */
@@ -387,21 +393,39 @@ textarea:focus {
 }
 
 .cs-panel__body.cs-monitor {
+  display: flex;
+  flex-direction: column;
   padding: 0;
 }
 
+/* The stage is a flex child of the monitor body, so flex:1 gives it a
+   definite height. Only then do the frame/canvas height:100% chains resolve
+   to a finite value; otherwise the canvas CSS height tracks its own backing
+   attribute height, and ResizeObserver(canvas) -> renderer.resize() feeding
+   back into layout height causes a runaway loop. */
 .cs-monitor__stage {
   flex: 1;
   min-height: 0;
+  /* As a flex item (column body) the stage is only saved from the
+     min-content blow-up by an explicit min-width; the grid columns below are
+     also capped so the frame can never size itself off the canvas backing. */
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   place-items: center;
   padding: 14px;
+  overflow: hidden;
 }
 
 .cs-canvas-frame {
   position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   background: #05050a;
   border: 1px solid var(--cs-border-strong);
   border-radius: 4px;
@@ -413,6 +437,12 @@ textarea:focus {
   display: block;
   width: 100%;
   height: 100%;
+  /* A canvas is a replaced element: its attribute backing width would set a
+     min-content contribution even under width:100%. min-width:0 severs the
+     backing->layout feedback so ResizeObserver->resize() can never grow the
+     monitor's layout width. Backing size is purely a render-side concern. */
+  min-width: 0;
+  min-height: 0;
 }
 
 .cs-monitor__transport {
@@ -821,6 +851,137 @@ textarea:focus {
   height: 1px;
   margin: 4px 6px;
   background: var(--cs-border);
+}
+
+/* --------------------------------------------------------------------------
+   Export dialog
+   -------------------------------------------------------------------------- */
+
+.cs-export-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.cs-export-dialog[hidden] {
+  display: none;
+}
+
+.cs-export-dialog__card {
+  width: 340px;
+  max-width: 100%;
+  padding: 16px 18px;
+  border-radius: var(--cs-radius);
+  background: var(--cs-bg-3);
+  border: 1px solid var(--cs-border-strong);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  color: var(--cs-text-1);
+}
+
+.cs-export-dialog__card h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--cs-text-0);
+}
+
+.cs-export-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.cs-export-label {
+  font-size: 12px;
+  color: var(--cs-text-3);
+}
+
+.cs-export-select {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--cs-border-strong);
+  background: var(--cs-bg-2);
+  color: var(--cs-text-1);
+  font-size: 12px;
+}
+
+.cs-export-select:disabled {
+  opacity: 0.5;
+}
+
+.cs-export-note {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--cs-accent);
+}
+
+.cs-export-file {
+  margin: 4px 0 2px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--cs-bg-2);
+  border: 1px solid var(--cs-border);
+}
+
+.cs-export-file__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cs-text-0);
+  overflow-wrap: anywhere;
+}
+
+.cs-export-file__meta {
+  margin-top: 4px;
+  font-family: var(--cs-font-mono);
+  font-size: 11px;
+  color: var(--cs-text-3);
+}
+
+.cs-export-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.cs-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 4px;
+  border: 1px solid var(--cs-border-strong);
+  background: var(--cs-bg-2);
+  color: var(--cs-text-1);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cs-btn:hover {
+  background: var(--cs-bg-hover);
+  color: var(--cs-text-0);
+}
+
+.cs-btn--ghost {
+  background: transparent;
+}
+
+.cs-btn--primary {
+  background: var(--cs-accent);
+  border-color: var(--cs-accent);
+  color: #fff;
+}
+
+.cs-btn--primary:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* --------------------------------------------------------------------------

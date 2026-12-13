@@ -139,8 +139,18 @@ export class Timeline {
   }
 
   _placeInfinitely(track, clip) {
+    let attempts = 0;
+    const MAX_PLACEMENT_ATTEMPTS = 100000;
     while (this._overlaps(track, clip)) {
-      clip.start += 0.5;
+      clip.start = (clip.start || 0) + 0.5;
+      attempts += 1;
+      if (attempts > MAX_PLACEMENT_ATTEMPTS) {
+        log.warn('placement exceeded max attempts, placing at end', clip.name);
+        let end = 0;
+        for (const c of track.clips) end = Math.max(end, c.start + c.duration);
+        clip.start = end;
+        break;
+      }
     }
     clip.id = uid('clip');
     track.clips.push(clip);
@@ -293,6 +303,19 @@ export class Timeline {
       if (clip) return clip;
     }
     return null;
+  }
+
+  getVideoClipsAt(time) {
+    const result = [];
+    for (const track of this.tracks) {
+      if (track.type !== 'video') continue;
+      for (const clip of track.clips) {
+        if (time >= clip.start && time < clip.start + clip.duration) {
+          result.push({ track, clip });
+        }
+      }
+    }
+    return result;
   }
 
   duration() {

@@ -9,7 +9,17 @@ import { createTimeline } from '../timeline/index.js';
 import { createHistory } from '../history/index.js';
 import { createRenderer } from '../renderer/index.js';
 import { createMediaSync } from '../renderer/mediaSync.js';
-import { exportProjectJSON, EXPORT_FORMATS } from '../export/index.js';
+import {
+  exportProjectJSON,
+  EXPORT_FORMATS,
+  exportVideo,
+  cancelVideoExport,
+  downloadVideoBlob,
+  isVideoFormatSupported,
+  getPendingDownload,
+  retryDownload,
+  clearPendingDownload,
+} from '../export/index.js';
 import { createUI } from '../ui/index.js';
 import { logger } from '../utils/logger.js';
 
@@ -59,6 +69,20 @@ export function createApp() {
         project.mediaMeta = media.serializeMeta();
         return exportProjectJSON(project.serialize(), filename);
       },
+      exportVideo: (opts = {}) =>
+        exportVideo({
+          timeline,
+          media: media.items(),
+          mediaSync,
+          fps: project.settings.frameRate,
+          ...opts,
+        }),
+      isFormatSupported: (format) => isVideoFormatSupported(format),
+      pendingDownload: () => getPendingDownload(),
+      retryDownload: () => retryDownload(),
+      clearPendingDownload: () => clearPendingDownload(),
+      cancelVideoExport,
+      downloadVideoBlob,
     },
     setStatus: (msg, ms = 3000) => events.emit(EVT.STATUS, { msg, ms }),
     commit: (label, mutate) => {
@@ -79,17 +103,24 @@ export function createApp() {
   return app;
 }
 
-export function loadSavedProject(app) {
+export async function loadSavedProject(app) {
   const saved = Project.loadFromStorage();
   if (!saved) return false;
   try {
     app.project.deserialize(saved);
     app.timeline.load(saved.timeline);
-    app.media.restoreFromSerialized(saved.media || []);
+    store.set('mediaCount', 0);
     app.store.set('project.name', app.project.name);
     app.store.set('timelineRevision', app.timeline.revision);
-    app.setStatus(`Restored project "${app.project.name}"`);
-    store.set('mediaCount', app.media.items().length);
+    app.setStatus(`Restoring project "${app.project.name}"…`);
+    await app.media.restoreFromSerialized(saved.media || []);
+    app.store.set('mediaCount', app.media.items().length);
+    const offline = app.media.items().filter((m) => !m.url);
+    if (offline.length) {
+      app.setStatus(`Restored "${app.project.name}" — ${offline.length} media file(s) offline (re-import to restore)`, 5000);
+    } else {
+      app.setStatus(`Restored project "${app.project.name}"`);
+    }
     return true;
   } catch (err) {
     log.error('could not restore saved project', err);
@@ -146,7 +177,13 @@ export function bootstrap() {
     description: 'Delete selected clip',
   });
 
-  loadSavedProject(app);
+  loadSavedProject(app).catch((err) => {
+    log.warn('saved project restore failed', err);
+  });
+
+  window.addEventListener('beforeunload', () => {
+    app.media.revokeAllUrls().catch(() => {});
+  });
 
   const ui = createUI(app);
 
@@ -155,8 +192,15 @@ export function bootstrap() {
   });
 
   events.on(EVT.MEDIA_REMOVED, ({ item }) => app.mediaSync.dispose(item.id));
-  events.on(EVT.TIMELINE_PLAY, () => app.mediaSync.play());
-  events.on(EVT.TIMELINE_PAUSE, () => app.mediaSync.pause());
+  events.on(EVT.TIMELINE_PLAY, () => {
+    app.mediaSync.play();
+    app.renderer.play();
+  });
+  events.on(EVT.TIMELINE_PAUSE, () => {
+    app.mediaSync.pause();
+    app.renderer.stop();
+    app.renderer.drawFrame({ time: app.timeline.currentTime, playing: false });
+  });
 
   app.mediaSync.setFrameHandler(() => {
     if (app.timeline && !app.timeline.playing && app.renderer) {

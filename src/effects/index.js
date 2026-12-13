@@ -103,3 +103,50 @@ export function applyEffectToClip(clip, effectId) {
   }
   return clip;
 }
+
+function brightnessFilter(value) {
+  return `brightness(${(1 + value / 100).toFixed(3)})`;
+}
+
+function contrastFilter(value) {
+  return `contrast(${(1 + value / 100).toFixed(3)})`;
+}
+
+function saturateFilter(value) {
+  return `saturate(${(1 + value / 100).toFixed(3)})`;
+}
+
+function hueRotateFilter(value) {
+  return `hue-rotate(${value}deg)`;
+}
+
+function blurFilter(value) {
+  return `blur(${value}px)`;
+}
+
+export function buildClipFilter(clip) {
+  if (!clip || !Array.isArray(clip.effects) || clip.effects.length === 0) return '';
+  const parts = [];
+  for (const eff of clip.effects) {
+    if (eff.enabled === false) continue;
+    const p = eff.params || {};
+    switch (eff.id) {
+      case 'effect.brightness-contrast':
+        if (p.brightness) parts.push(brightnessFilter(Number(p.brightness)));
+        if (p.contrast) parts.push(contrastFilter(Number(p.contrast)));
+        break;
+      case 'effect.saturation':
+        if (p.saturation) parts.push(saturateFilter(Number(p.saturation)));
+        break;
+      case 'effect.hue-shift':
+        if (p.hue) parts.push(hueRotateFilter(Number(p.hue)));
+        break;
+      case 'effect.gaussian-blur':
+        if (p.radius) parts.push(blurFilter(Number(p.radius)));
+        break;
+      default:
+        break;
+    }
+  }
+  return parts.join(' ');
+}

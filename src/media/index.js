@@ -2,6 +2,7 @@ import { events } from '../core/events.js';
 import { EVT } from '../core/eventTypes.js';
 import { uid } from '../utils/id.js';
 import { logger } from '../utils/logger.js';
+import { putBlob, getBlob, deleteBlob } from './mediaStore.js';
 
 const log = logger('media');
 
@@ -120,6 +121,10 @@ export class MediaManager {
         dataUrl: null,
       };
 
+      putBlob(item.id, file).catch(() => {
+        log.warn('could not persist media blob to IndexedDB', item.name);
+      });
+
       readMetadata(item, item.url).then(() => {
         events.emit(EVT.MEDIA_CHANGED, { item });
       });
@@ -162,6 +167,7 @@ export class MediaManager {
     if (index === -1) return false;
     const [item] = this._items.splice(index, 1);
     if (item.url && !item.dataUrl) URL.revokeObjectURL(item.url);
+    deleteBlob(id).catch(() => {});
     events.emit(EVT.MEDIA_REMOVED, { item });
     return true;
   }
@@ -179,9 +185,9 @@ export class MediaManager {
     }));
   }
 
-  restoreFromSerialized(meta) {
-    for (const m of meta) {
-      this._items.push({
+  async restoreFromSerialized(meta) {
+    const restorePromises = meta.map(async (m) => {
+      const item = {
         id: m.id,
         name: m.name,
         kind: m.kind,
@@ -192,9 +198,34 @@ export class MediaManager {
         dimensions: m.dimensions ?? null,
         url: null,
         dataUrl: null,
-      });
-    }
+      };
+
+      try {
+        const blob = await getBlob(m.id);
+        if (blob && blob.size > 0) {
+          item.url = URL.createObjectURL(blob);
+        } else {
+          log.warn('no blob in IndexedDB for', m.id, m.name);
+        }
+      } catch (err) {
+        log.warn('failed to restore blob for', m.id, m.name, err);
+      }
+
+      this._items.push(item);
+      return item;
+    });
+
+    await Promise.allSettled(restorePromises);
+
     if (meta.length) events.emit(EVT.MEDIA_CHANGED, { restored: true });
+  }
+
+  async revokeAllUrls() {
+    for (const item of this._items) {
+      if (item.url && !item.dataUrl) {
+        URL.revokeObjectURL(item.url);
+      }
+    }
   }
 
   clear() {

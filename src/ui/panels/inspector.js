@@ -2,7 +2,7 @@ import { el, clear } from '../../utils/dom.js';
 import { makePanel } from '../panel.js';
 import { EFFECTS, applyEffectToClip } from '../../effects/index.js';
 import { TRANSITIONS, attachTransition } from '../../transitions/index.js';
-import { TITLE_PRESETS, getTitlePreset, createTextClip, updateTextClip } from '../../text/index.js';
+import { TITLE_PRESETS, getTitlePreset, updateTextClip } from '../../text/index.js';
 import { formatTimecode } from '../../utils/format.js';
 import { EVT } from '../../core/eventTypes.js';
 
